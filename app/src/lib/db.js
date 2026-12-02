@@ -96,12 +96,34 @@ export function seedAetherbot() {
   };
 }
 
+// The second agent: PR Guardian, an autonomous PR triage agent. Same
+// honesty rule as aetherbot — fields are what the project itself states
+// (its README/trace), nothing invented. Its run traces are committed to
+// its repo; the Agents page reads them as this agent's audit history.
+export function seedPrGuardian() {
+  return {
+    name: 'pr-guardian',
+    role: 'Autonomous PR triage agent — injection firewall, test runner, validator-gated fixes',
+    repo: 'github.com/k3lick/pr-guardian',
+    status: 'active',
+    model: 'qwen2.5-coder:3b (Ollama) · OpenAI-compatible · Claude',
+    tools: ['firewall', 'test runner', 'validator', 'github comments', 'kill switch'],
+    spendLimit: 'not set',
+    createdBy: 'system@acme-core.example'
+  };
+}
+
 function migrate(db) {
   let changed = false;
   // Dbs seeded before the agents collection existed get the seeded agent.
   if (db.agents == null) {
     db.agents = [];
     createAgent(db, seedAetherbot(), 'system@acme-core.example');
+    changed = true;
+  }
+  // Dbs seeded before PR Guardian joined get it too — once, by name.
+  if (!(db.agents || []).some((a) => (a.name || '').trim().toLowerCase() === 'pr-guardian')) {
+    createAgent(db, seedPrGuardian(), 'system@acme-core.example');
     changed = true;
   }
   for (const d of db.policyDecisions || []) {
@@ -342,6 +364,8 @@ function seed() {
 
   // First agent, via the real write path so the audit trail records it.
   createAgent(db, seedAetherbot(), 'system@acme-core.example');
+  // Second agent: PR Guardian, the autonomous PR triage agent.
+  createAgent(db, seedPrGuardian(), 'system@acme-core.example');
 
   // seed history the same way the live app did — through the real engine.
   // Requesters are agent identities, never a signed-in user, so the seeded

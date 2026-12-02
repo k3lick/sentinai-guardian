@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, SectionTitle, Empty } from '../components/ui.jsx';
 import { createAgent, setAgentStatus, list } from '../lib/db.js';
 import { notifyDbChanged, useDb } from '../components/ui.jsx';
@@ -20,6 +20,79 @@ function displayDate(a) {
   if (!raw) return '—';
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+}
+
+// PR Guardian's run traces are committed to its public repo. SentinAI
+// reads them straight from GitHub as this agent's audit history — no
+// copy is kept here, and a failed fetch says so instead of showing
+// stale or invented events.
+const PR_GUARDIAN_TRACE_URL = 'https://raw.githubusercontent.com/k3lick/pr-guardian/main/traces/run-pr1.jsonl';
+const PR_GUARDIAN_REPORT_URL = 'https://github.com/k3lick/pr-guardian/blob/main/traces/run-pr1.md';
+const PR_GUARDIAN_DEMO_PR_URL = 'https://github.com/k3lick/pr-guardian-demo/pull/1';
+
+function PrGuardianRuns() {
+  const [state, setState] = useState({ status: 'loading', events: [] });
+
+  useEffect(() => {
+    let live = true;
+    fetch(PR_GUARDIAN_TRACE_URL)
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.text();
+      })
+      .then((text) => {
+        if (!live) return;
+        const events = text.split('\n').map((l) => l.trim()).filter(Boolean)
+          .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+          .filter(Boolean);
+        setState({ status: 'ok', events });
+      })
+      .catch((e) => { if (live) setState({ status: 'error', events: [], error: String(e && e.message || e) }); });
+    return () => { live = false; };
+  }, []);
+
+  const events = state.events;
+  const tests = events.find((e) => e.event === 'test_run');
+  const verdict = events.find((e) => e.event === 'verdict_written');
+  const done = events.find((e) => e.event === 'run_complete');
+  const injections = events.filter((e) => e.event === 'injection_flagged');
+
+  return (
+    <Card>
+      <SectionTitle title="PR Guardian — latest run trace" sub="Read live from the agent's own repo (traces/run-pr1.jsonl) · demo PR #1" />
+      {state.status === 'loading' && <Empty>Loading trace from GitHub…</Empty>}
+      {state.status === 'error' && (
+        <p className="text-xs text-crit">Could not load the trace ({state.error}). Nothing is shown rather than stale data — check the connection and reload.</p>
+      )}
+      {state.status === 'ok' && (
+        <div className="space-y-4">
+          <dl className="text-xs space-y-1.5">
+            <div className="flex justify-between gap-3"><dt className="text-slate-500">Tests</dt><dd className="text-slate-300 font-mono text-right">{tests ? `${tests.passed} passed · ${tests.failed} failed` : 'not in trace'}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-500">Injections flagged</dt><dd className="text-slate-300 font-mono text-right">{injections.length}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-500">Verdict source</dt><dd className="text-slate-300 font-mono text-right">{verdict ? String(verdict.source || 'not set') : 'not in trace'}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-500">Human touches</dt><dd className="text-slate-300 font-mono text-right">{done ? String(done.human_touches) : 'not in trace'}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-slate-500">Trace events</dt><dd className="text-slate-300 font-mono text-right">{events.length}</dd></div>
+          </dl>
+          <div className="space-y-1.5 max-h-72 overflow-y-auto">
+            {events.map((e, i) => (
+              <p key={i} className="text-[11px] font-mono text-slate-400 border-b border-ink-700/30 pb-1 last:border-0">
+                <span className="text-slate-500">{String(e.step || '?')}</span>
+                {' · '}
+                <span className="text-slate-200">{String(e.event || '?')}</span>
+                {e.label ? <span className="text-med"> [{String(e.label)}]</span> : null}
+                {e.quote ? <span className="text-slate-500"> “{String(e.quote).slice(0, 90)}…”</span> : null}
+                {e.change ? <span className="text-ok"> {String(e.change)}</span> : null}
+              </p>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Full report: <a className="underline" href={PR_GUARDIAN_REPORT_URL} target="_blank" rel="noreferrer">traces/run-pr1.md</a>
+            {' · '}Live demo: <a className="underline" href={PR_GUARDIAN_DEMO_PR_URL} target="_blank" rel="noreferrer">pr-guardian-demo PR #1</a> (verdict posted by the agent itself)
+          </p>
+        </div>
+      )}
+    </Card>
+  );
 }
 
 export default function Agents({ dbRef, user }) {
@@ -102,6 +175,7 @@ export default function Agents({ dbRef, user }) {
               {agents.map((a) => {
                 const isActive = (a.status || 'active') === 'active';
                 const isAetherbot = ((a.name || '').trim().toLowerCase() === 'aetherbot');
+                const isPrGuardian = ((a.name || '').trim().toLowerCase() === 'pr-guardian');
                 return (
                   <div key={a.id} className="py-2 border-b border-ink-700/40 last:border-0">
                     <div className="flex items-center justify-between gap-3">
@@ -126,6 +200,11 @@ export default function Agents({ dbRef, user }) {
                         Paper-test context (fixture backtest): −8.25 USDT on 10,000 paper USDT.
                       </p>
                     )}
+                    {isPrGuardian && (
+                      <p className="text-[11px] text-slate-500 border border-ink-700/50 rounded-lg px-3 py-2 mt-3">
+                        Autonomous PR triage agent. Refuses instructions hidden in PR content, runs the tests, applies only validator-passed spelling fixes to its own branch. Never merges, never approves, never pushes to main. Latest run trace below.
+                      </p>
+                    )}
                     <button className="btn-ghost mt-3" onClick={() => toggle(a)}>
                       {isActive ? 'Pause agent' : 'Resume agent'}
                     </button>
@@ -136,6 +215,8 @@ export default function Agents({ dbRef, user }) {
           )}
         </Card>
       </div>
+
+      {agents.some((a) => (a.name || '').trim().toLowerCase() === 'pr-guardian') && <PrGuardianRuns />}
     </div>
   );
 }
