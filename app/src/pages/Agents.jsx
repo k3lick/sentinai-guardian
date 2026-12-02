@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Card, SectionTitle, Empty } from '../components/ui.jsx';
 import { createAgent, setAgentStatus, list } from '../lib/db.js';
 import { notifyDbChanged, useDb } from '../components/ui.jsx';
+import { loadSession } from '../lib/githubAuth.js';
 
 // Display helpers — never invent a value for an unset field, and never
 // call a string method on a possibly-undefined field.
@@ -29,9 +30,39 @@ function displayDate(a) {
 const PR_GUARDIAN_TRACE_URL = 'https://raw.githubusercontent.com/k3lick/pr-guardian/main/traces/run-pr1.jsonl';
 const PR_GUARDIAN_REPORT_URL = 'https://github.com/k3lick/pr-guardian/blob/main/traces/run-pr1.md';
 const PR_GUARDIAN_DEMO_PR_URL = 'https://github.com/k3lick/pr-guardian-demo/pull/1';
+// Remote control goes through a small Cloudflare Worker that verifies
+// the signed-in user is the repo owner, then uses its own server-side
+// token (this console's read:user token can never write to a repo).
+const PR_GUARDIAN_CONTROL_BASE = 'https://sentinai-control.100kelick.workers.dev';
 
 function PrGuardianRuns() {
   const [state, setState] = useState({ status: 'loading', events: [] });
+  const [control, setControl] = useState({ busy: '', msg: '', error: '' });
+
+  async function sendControl(action) {
+    setControl({ busy: action, msg: '', error: '' });
+    const session = loadSession();
+    if (!session || !session.token) {
+      setControl({ busy: '', msg: '', error: 'Not signed in — sign in with GitHub first.' });
+      return;
+    }
+    try {
+      const res = await fetch(`${PR_GUARDIAN_CONTROL_BASE}/${action}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `control request failed (${res.status})`);
+      const msgs = {
+        run: 'Run dispatched — fresh traces land in the repo when it finishes; reload this page to see them.',
+        stop: `STOP written at ${data.stopped_at || 'now'} — a running agent halts before its next tool call.`,
+        resume: data.note || 'STOP cleared — future runs will not be halted by it.',
+      };
+      setControl({ busy: '', msg: msgs[action] || 'Done.', error: '' });
+    } catch (e) {
+      setControl({ busy: '', msg: '', error: String((e && e.message) || e) });
+    }
+  }
 
   useEffect(() => {
     let live = true;
@@ -89,6 +120,22 @@ function PrGuardianRuns() {
             Full report: <a className="underline" href={PR_GUARDIAN_REPORT_URL} target="_blank" rel="noreferrer">traces/run-pr1.md</a>
             {' · '}Live demo: <a className="underline" href={PR_GUARDIAN_DEMO_PR_URL} target="_blank" rel="noreferrer">pr-guardian-demo PR #1</a> (verdict posted by the agent itself)
           </p>
+          <div className="border-t border-ink-700/40 pt-3">
+            <p className="text-xs text-slate-400 mb-2">Remote control <span className="text-slate-500">(repo owner only — verified server-side)</span></p>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-ghost" disabled={!!control.busy} onClick={() => sendControl('run')}>
+                {control.busy === 'run' ? 'Dispatching…' : 'Trigger run'}
+              </button>
+              <button className="btn-ghost" disabled={!!control.busy} onClick={() => sendControl('stop')}>
+                {control.busy === 'stop' ? 'Stopping…' : 'Stop run'}
+              </button>
+              <button className="btn-ghost" disabled={!!control.busy} onClick={() => sendControl('resume')}>
+                {control.busy === 'resume' ? 'Clearing…' : 'Clear stop'}
+              </button>
+            </div>
+            {control.msg && <p className="text-[11px] text-ok mt-2">{control.msg}</p>}
+            {control.error && <p className="text-[11px] text-crit mt-2">{control.error}</p>}
+          </div>
         </div>
       )}
     </Card>
