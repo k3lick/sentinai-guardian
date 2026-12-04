@@ -8,6 +8,7 @@
  * Tokens are stored in localStorage only and are never logged.
  */
 import { CLIENT_ID, RELAY_BASE, SCOPE, SESSION_KEY } from './githubConfig.js';
+import { FETCH_TIMEOUT_MS, fetchWithTimeout, redact } from './hardening.js';
 
 function formBody(params) {
   return new URLSearchParams(params);
@@ -18,11 +19,11 @@ function formBody(params) {
  * { device_code, user_code, verification_uri, expires_in, interval }.
  */
 export async function requestDeviceCode() {
-  const res = await fetch(`${RELAY_BASE}/device/code`, {
+  const res = await fetchWithTimeout(`${RELAY_BASE}/device/code`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: formBody({ client_id: CLIENT_ID, scope: SCOPE }),
-  });
+  }, FETCH_TIMEOUT_MS);
   if (!res.ok) throw new Error(`Device code request failed (${res.status}).`);
   const data = await res.json();
   if (data.error) throw new Error(data.error_description || data.error);
@@ -44,7 +45,7 @@ export async function requestDeviceCode() {
  *     access_denied / incorrect_device_code / other
  */
 export async function pollAccessToken(device_code, signal) {
-  const res = await fetch(`${RELAY_BASE}/access_token`, {
+  const res = await fetchWithTimeout(`${RELAY_BASE}/access_token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: formBody({
@@ -53,7 +54,7 @@ export async function pollAccessToken(device_code, signal) {
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
     }),
     signal,
-  });
+  }, FETCH_TIMEOUT_MS);
   if (!res.ok) throw new Error(`Token request failed (${res.status}).`);
   const data = await res.json();
   if (data.access_token) return { status: 'ok', access_token: data.access_token };
@@ -73,10 +74,10 @@ export async function pollAccessToken(device_code, signal) {
 
 /** Fetch the signed-in user's profile. Returns { login, name, avatar_url }. */
 export async function fetchGitHubUser(token, signal) {
-  const res = await fetch('https://api.github.com/user', {
+  const res = await fetchWithTimeout('https://api.github.com/user', {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
     signal,
-  });
+  }, FETCH_TIMEOUT_MS);
   if (!res.ok) throw new Error(`GitHub profile request failed (${res.status}).`);
   const data = await res.json();
   return { login: data.login, name: data.name, avatar_url: data.avatar_url };

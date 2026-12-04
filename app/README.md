@@ -10,7 +10,18 @@ persistence runs on a swappable storage adapter (localStorage by default).
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # production bundle in dist/
+npm test           # node:test hardening checks (no deps)
+npm run risk-scan  # report-only scan of src/
 ```
+
+This is a static SPA with no server backend of its own. Hardening that does
+apply here: relay/profile calls use explicit timeouts and reject non-HTTPS
+origins; error text is bounded and redacts token patterns; public settings
+come from `VITE_*` env vars (`VITE_RELAY_BASE`, `VITE_GITHUB_CLIENT_ID`,
+`VITE_FETCH_TIMEOUT_MS`) and never from secrets. The GitHub OAuth client id
+is public; there is no client secret. Sign-in tokens remain in this
+browser's localStorage — treat XSS as the primary threat and keep the app
+CSP-tight. `npm run risk-scan` is report-only and never edits files.
 
 ## Opening in Visual Studio Code
 

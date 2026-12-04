@@ -3,11 +3,13 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "SentinAI — compliance-first agent security platform (guardrail engine, SIEM streaming, audit chain)",
+  "description": "SentinAI \u2014 compliance-first agent security platform (guardrail engine, SIEM streaming, audit chain)",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs",
+    "risk-scan": "node scripts/risk-scan.mjs src"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",
